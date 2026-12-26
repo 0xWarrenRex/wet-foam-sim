@@ -1,0 +1,583 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wet Foam · 湿泡沫模拟</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#efffff;background:#032932;font:13px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;user-select:none}canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+header,footer,.tools,.brand,.bar,.tabs,button,.line{display:flex;align-items:center}header{position:fixed;top:26px;left:30px;right:30px;justify-content:space-between;pointer-events:none}.tools,.brand{gap:10px}.tools{pointer-events:auto}.brand{font-size:20px;font-weight:600;letter-spacing:-.5px;text-shadow:0 1px 10px #002128}.brand small{font:12px sans-serif;letter-spacing:2px;color:#d3ebed;border-left:1px solid #ffffff52;padding-left:15px;margin-left:5px}.glass,aside{background:#061f29d9;backdrop-filter:blur(21px);-webkit-backdrop-filter:blur(21px);border:1px solid #caffff33;box-shadow:0 6px 26px #00141936;border-radius:14px}button,select{color:inherit;background:transparent;border:none;border-radius:9px;height:36px;justify-content:center;padding:0 13px;gap:7px;cursor:pointer;font:inherit}button:disabled{opacity:.45}button:hover,select:hover{background-color:#ffffff1c}button.on{background:#c1fff0;color:#073734;font-weight:600}svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7}.brand svg{width:34px;height:34px;color:#99f9e6}.icon{padding:0;width:36px}
+footer{position:fixed;bottom:26px;width:100%;flex-direction:column;gap:14px;pointer-events:none}.bar{padding:7px;gap:3px;pointer-events:auto}.tabs{gap:2px}.sep{width:1px;height:19px;background:#ffffff30;margin:0 6px}.hint{color:#e2f5f6cc;text-shadow:0 1px 4px #001b23;letter-spacing:.5px;font-size:12px}aside{position:fixed;right:30px;top:80px;padding:19px;width:272px;max-height:calc(100% - 205px);overflow:auto}.line{justify-content:space-between}h3{font-size:14px;margin:0}h4{margin:16px 0 10px;font-weight:500;color:#91e8d7;letter-spacing:1px;border-top:1px solid #ffffff1e;padding-top:14px}output{font:12px monospace;color:#bbdbde}input{width:100%;accent-color:#96ead6;height:4px;margin:10px 0 12px;cursor:pointer}#defaults{font-size:12px;color:#b4d5d6;height:25px;padding:0 4px}select{appearance:none;text-align:center}#legend{position:fixed;top:80px;left:32px;white-space:pre-line;line-height:2;text-shadow:0 1px 4px #000}#error{position:fixed;top:40%;left:10%;width:80%;white-space:pre-wrap}body.clean header,body.clean footer,body.clean aside,body.clean #legend{display:none}
+@media(max-width:650px){header{top:15px;left:14px;right:14px}.brand small,.hint,.tools span{display:none}button,select{padding:0 8px;font-size:12px}.sep{margin:0 2px}.bar{gap:0;padding:5px}aside{right:14px;top:62px;max-height:calc(100% - 150px)}.icon{width:30px}footer{bottom:16px}}
+</style>
+<canvas id="water"></canvas>
+<header><div class="brand"><svg viewBox="0 0 32 32"><path d="M2 14Q7 14 12 8T24 5M2 20Q9 20 15 13T30 11M5 26Q11 26 18 19T30 18M15 29Q20 23 28 24"/></svg>Wet Foam<small>湿泡沫模拟</small></div><div class="tools">
+<button class="glass" id="settings" title="模拟参数"><svg viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg><span>参数</span></button>
+<button id="full" class="glass icon" title="全屏"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button></div></header>
+<div id="legend"></div><aside hidden><div class="line"><h3>模拟参数</h3><button id="defaults">恢复默认</button></div><div id="sliders"></div></aside>
+<footer><div class="hint">拖动橙球搅动水面　 ·　 拖动画面旋转　 ·　 滚轮缩放　 ·　 H 隐藏界面</div>
+<div class="bar glass"><button class="icon" id="play" title="播放 / 暂停 (空格)"></button><button class="icon" id="reset" title="重新演示 (R)"><svg viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/></svg></button>
+<select id="speed" title="模拟速度"><option value=".25">0.25×</option><option value=".5">0.5×</option><option selected value="1">1×</option><option value="1.5">1.5×</option></select>
+<div class="sep"></div><div class="tabs"><button class="on">水面</button><button>粒子</button><button>散度</button><button>能量</button></div><div class="sep"></div><button id="auto" title="自动绕行 / 手动控制">自动</button></div></footer><div id="error"></div>
+<script>
+'use strict';
+const $=s=>document.querySelector(s),canvas=$('canvas'),gl=canvas.getContext('webgl2',{alpha:false,antialias:false,preserveDrawingBuffer:false});
+window.onerror=(m)=>$('#error').textContent=m;
+if(!gl||!gl.getExtension('EXT_color_buffer_float'))throw Error('请使用开启硬件加速的 Chrome 或 Safari 打开此程序。');
+const specs=['水面光影',['风浪强度',1,0,2,.05],['推波高度',1,0,2,.05],['环境反射',1,0,2,.05],'运动与发射',['球体半径',.8,.35,1.5,.05],['绕行速度',1,.4,1.6,.05],['泡沫量',1,0,1.5,.05],['泡沫寿命 · 秒',6.8,1,12,.1],
+'水面上涌与拉伸',['上涌速度',4,0,8,.1],['波前增益',1,0,2,.05],['细节占比',.65,0,1,.01],['小尺度半衰期 · 秒',.09,.02,.6,.01],['中尺度半衰期 · 秒',.2,.05,1,.01],['大尺度半衰期 · 秒',.35,.08,2,.01],
+'湿泡沫',['内聚力',.22,0,2,.02],['黏性',.55,0,1,.01],['表面拖曳',1,0,2,.05]];
+const params=[],inputs=[];
+for(const s of specs){
+ let el=document.createElement(typeof s==='string'?'h4':'label');$('#sliders').append(el);
+ if(typeof s==='string'){el.textContent=s;continue}
+ const [name,v,min,max,step]=s,i=(inputs.length+13)%16;
+ el.innerHTML='<div class="line">'+name+'<output></output></div><input type="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+v+'">';
+ const a=el.querySelector('input');inputs.push(a);a.oninput=()=>{params[i]=+a.value;el.querySelector('output').value=params[i].toFixed(2)};a.oninput();
+}
+$('#defaults').onclick=()=>inputs.forEach(a=>{a.value=a.defaultValue;a.oninput()});
+const tri=`#version 300 es
+out vec2 uv;
+void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(uv*2.-1.,0,1);}`;
+const head=`#version 300 es
+precision highp float;precision highp int;
+precision highp sampler2D;
+uniform sampler2D state,flow,grid,pattern,foam,wave,surface,ripples;
+uniform float spawnRate,bend,p[16],t,dt,angle,tilt,zoom,burst;
+uniform vec2 screen,ball,vel;
+uniform int mode,frame;
+float hash(vec2 a){vec3 b=fract(a.xyx*vec3(.1031,.1030,.0973));b+=dot(b,b.yzx+33.33);return fract((b.x+b.y)*b.z);}
+vec2 rnd(vec2 a){return vec2(hash(a),hash(a+19.51));}
+vec2 perp(vec2 a){return vec2(-a.y,a.x);}
+vec2 safe(vec2 a){return a*inversesqrt(dot(a,a)+.00001);}
+vec2 coord(vec2 a){return a/32.+.5;}
+vec2 world(vec2 a){return (a-.5)*32.;}
+`;
+function program(src,vs=tri){
+ let pr=gl.createProgram();
+ for(let [type,str] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,head+'\nin vec2 uv;layout(location=0) out vec4 o;\n'+src]]){
+ let sh=gl.createShader(type);gl.shaderSource(sh,str);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));gl.attachShader(pr,sh)}
+ gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(pr));
+ return {pr,u:Object.fromEntries('spawnRate bend state flow grid pattern foam wave surface ripples p t dt angle tilt zoom burst screen ball vel mode frame'.split(' ').map(n=>[n,gl.getUniformLocation(pr,n)]))};
+}
+function target(n,kind=gl.RGBA16F,repeat=false){
+ const tex=gl.createTexture(),fb=gl.createFramebuffer();gl.bindTexture(gl.TEXTURE_2D,tex);
+ gl.texStorage2D(gl.TEXTURE_2D,1,kind,n,n);
+ for(let a of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,a,kind===gl.RGBA32F?gl.NEAREST:gl.LINEAR);
+ for(let a of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,a,repeat?gl.REPEAT:gl.CLAMP_TO_EDGE);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);return {n,tex,fb}
+}
+// Periodic, softly blended radial upwellings. Store velocities, never a foam mask.
+const cells=program(`
+void main(){
+ vec2 q=uv*24.;vec2 sum=vec2(0);float ws=0.;
+ for(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++){
+ vec2 c=floor(q)+vec2(i,j);vec2 d=q-c-.08-.84*rnd(mod(c,24.));
+ float w=exp(-10.*dot(d,d));sum+=d*w;ws+=w;}
+ o=vec4(sum/max(ws,1e-10),rnd(gl_FragCoord.xy));}`);
+const scatterVS=head+`
+out vec2 uv;out vec4 data;
+void main(){
+ ivec2 ij=ivec2(gl_VertexID%512,gl_VertexID/512);
+ vec4 a=texelFetch(state,ij,0);vec4 b=texelFetch(flow,ij,0);
+ uv=coord(a.xy);gl_Position=vec4(uv*2.-1.,0.,1.);
+ // Remaining lifetime and age travel with the particle. Use the same fade
+ // for density, momentum, shadow and white scattering, including at pool edges.
+ float seed=hash(vec2(ij)+35.74);
+ float remaining=max(b.x,0.)/max(.001,b.x+b.y);
+ float fade=smoothstep(0.,mix(.24,.51,seed),remaining);
+ vec2 clearance=vec2(15.80)-abs(a.xy);
+ vec2 margin=smoothstep(vec2(.0),vec2(.86+seed*1.24),clearance);
+ fade*=margin.x*margin.y;
+ float size=mode==8?4.5:mix(1.15,3.8,hash(vec2(ij)));
+ gl_PointSize=mode==8?size:size*mix(.53,1.,sqrt(fade));
+ data=mode==8?vec4(a.zw,1.,b.y)*fade:vec4(.52,.22*exp(-b.y*1.4),.1,1.)*fade*mix(.45,1.,hash(vec2(ij)+71.));
+ if(fade==0.)gl_Position.x=3.;
+}`;
+// Ballistic droplets from the breaking lip. Project in camera space and test
+// against the sphere before blending over the displaced surface.
+const sprayVS=head+`
+out vec2 uv; out float brightness;
+void main(){
+ ivec2 ij=ivec2(gl_VertexID%512,gl_VertexID/512);
+ vec4 b=texelFetch(flow,ij,0);
+ gl_Position=vec4(3.,0.,0.,1.);gl_PointSize=1.;brightness=0.;uv=vec2(0.);
+ if(b.x<=0. || b.w<.81 || b.y>.68)return;
+ vec4 a=texelFetch(state,ij,0);
+ vec2 seed=rnd(vec2(ij)+27.);
+ float speed=min(1.15,length(a.zw)*.21);
+ float vz=(.71+2.38*seed.x*seed.x)*speed;
+ float z=b.y*(vz-4.905*b.y);
+ if(z<=.002)return;
+ vec3 point=vec3(a.xy,texture(surface,coord(a.xy)).x+z);
+ vec3 right=vec3(cos(angle),sin(angle),0.);
+ vec3 back=vec3(-right.y,right.x,0.);
+ vec3 up=back*sin(tilt)+vec3(0.,0.,cos(tilt));
+ vec3 forward=back*cos(tilt)-vec3(0.,0.,sin(tilt));
+ vec3 ray=point+forward*zoom;
+ vec3 center=vec3(ball,p[0]*.29+.42*texture(surface,coord(ball)).x);
+ vec3 h=center-point;
+ vec3 delta=h-ray*min(0.,dot(h,ray)/dot(ray,ray));
+ if(dot(delta,delta)<p[0]*p[0])return;
+ float px=1.52*min(screen.x,screen.y)/dot(ray,forward);
+ gl_Position=vec4(2.*vec2(dot(right,point),dot(up,point))*px/screen,0,1);
+ gl_PointSize=clamp(px*(.022+.059*seed.y),1.15,5.);
+ brightness=(.32+.52*seed.x)*smoothstep(.0,.048,z)*smoothstep(.0,.19,b.x)*smoothstep(0.,1.2,15.8-max(abs(a.x),abs(a.y)));
+}`;
+const sprayPass=program(`in float brightness;
+void main(){vec2 d=gl_PointCoord*2.-1.;float k=max(0.,1.-dot(d,d));
+ o=vec4(vec3(.89,.98,1.),brightness*k);}`,sprayVS);
+const scatter=program(`in vec4 data;
+void main(){vec2 d=gl_PointCoord*2.-1.;float w=max(0.,1.-dot(d,d));o=data*w*w;}`,scatterVS);
+// Damped surface wave equation, with an absorbing boundary.
+const waves=program(`
+void main(){
+ vec2 e=vec2(1./320.,0); vec4 a=texture(wave,uv);
+ vec2 dx=vec2(texture(wave,uv+e).x,texture(wave,uv-e).x);
+ vec2 dy=vec2(texture(wave,uv+e.yx).x,texture(wave,uv-e.yx).x);
+ float lap=dot(dx+dy,vec2(1))-4.*a.x;
+ float v=(a.y+.32*lap)*.982;
+ float h=a.x+v;
+ float r=length(world(uv)-ball)/p[0];
+ float face=dot(safe(world(uv)-ball),safe(vel));
+ h=mix(h,-.27*burst,exp(-r*r*2.2)*.28);
+ v+=.009*burst*face*exp(-pow(abs(r-1.12)*3.,2.));
+ float edge=1.-smoothstep(.45,.5,max(abs(uv.x-.5),abs(uv.y-.5)));
+ o=vec4(h,v,(dx.x-dx.y)*5.,(dy.x-dy.y)*5.)*edge;}`);
+// Transport three energy bands on the surface. Steep wave fronts re-excite them.
+// Extend locally sampled momentum across gaps. No world-space radial guide.
+const transport=program(`
+void main(){
+ vec2 v=texture(flow,uv).xy;
+ vec2 q=uv-v*dt/32.,e=vec2(1.5/320.,0.);
+ vec2 mixed=texture(flow,q).xy*.42+.14*(texture(flow,q+e).xy+texture(flow,q-e).xy+
+ texture(flow,q+e.yx).xy+texture(flow,q-e.yx).xy);
+ vec4 g=texture(grid,uv);
+ vec2 u=g.xy/max(.01,g.z);
+ float confidence=min(g.z*.17,.36);
+ vec2 next=mix(mixed,u,confidence)*.982;
+ o=vec4(next,0.,1.);
+}`);
+const evolve=program(`
+vec2 field(vec2 x){return texture(pattern,x/24.).xy;}
+void main(){
+ vec2 x=world(uv);vec4 g=texture(grid,uv),w=texture(wave,uv);
+ vec2 v=g.xy/max(.16,g.z);
+ vec2 back=uv-texture(ripples,uv).xy*(dt/32.);
+ vec3 energy=texture(flow,back).rgb*exp2(-dt/vec3(p[7],p[8],p[9]));
+ float source=burst*exp(-dot(x-ball,x-ball)/(p[0]*p[0]*1.9));
+ float front=smoothstep(.042,.29,length(w.zw)+abs(w.y)*4.)*p[5];
+ float age=g.w/max(.01,g.z);
+ front+=p[5]*smoothstep(.08,1.,g.z)*smoothstep(.15,1.,age)*exp(-.39*age)*1.25*(1.-smoothstep(1.35,2.65,age));
+ float detail=p[6];vec3 share=vec3(detail*.78,detail*.76,(1.-detail)*1.3);
+ energy=min(vec3(1.3),energy+dt*(source*2.5+front*5.)*share);
+ vec2 q=x;
+ vec2 u=vec2(0);
+ for(int i=0;i<2;i++){
+ float k=fract(t*.63+float(i)*.5);
+ float w=sin(3.14159*k);w*=w;
+ vec2 y=x-texture(ripples,uv).xy*((k-.5)/.63);
+ q=y+vec2(6.,11.)*floor(t*.63+float(i)*.5)+vec2(4.,8.)*float(i);
+ q+=.11*vec2(sin(q.y*3.+t),cos(q.x*2.-t))+.09*field(q*1.5);
+ u+=w*(field(q*3.13)*energy.x*1.4+
+ field(q*1.62+vec2(7.,.09*t))*energy.y*1.15+
+ field(q*.91+vec2(-.12*t,16.))*energy.z*.74);}
+ o=vec4(energy,0.);
+ extra=vec4(u*p[4]*.465,v);
+}`.replace('void main','layout(location=1) out vec4 extra;void main'));
+const move=program(`
+layout(location=1) out vec4 life;
+float rho(vec2 q){return log(1.+texture(grid,q).z);}
+vec2 grad(vec2 q,float r){vec2 e=vec2(r/320.,0);return vec2(rho(q+e)-rho(q-e),rho(q+e.yx)-rho(q-e.yx));}
+void main(){
+ vec4 a=texture(state,uv),b=texture(flow,uv);
+ vec2 x=a.xy,v=a.zw;
+ float id=floor(gl_FragCoord.y)*512.+gl_FragCoord.x;
+ // A fresh permutation of the particle pool each tick. Never overwrite live foam.
+ uint key=uint(id)^uint(frame)*0x9e3779b9u;
+ key^=key>>16;key*=0x7feb352du;key^=key>>15;
+ key*=0x846ca68bu;key^=key>>16;
+ float ticket=float(key>>8)*(1./16777216.);
+ b.x-=dt;b.y+=dt;
+ if(b.x<=0. && ticket<spawnRate){
+ vec2 k=gl_FragCoord.xy+float(frame%4096);
+ vec2 r=rnd(k),s=rnd(k+44.);
+ vec2 dir=safe(vel),side=perp(dir);
+ float speed=length(vel);
+ // Entrained air leaves the leading half of the moving contact line.
+ // Weight the outer shoulder during a turn, keeping straight strokes bilateral.
+ float turn=bend;
+ float signSide=r.x<.5+.446*turn?1.:-1.;
+ float theta=signSide*(.12+1.49*pow(hash(k+82.),.77));
+ vec2 normal=dir*cos(theta)+side*sin(theta);
+
+ float spread=.975+.28*r.y*r.y+.19*s.x*burst;
+ x=ball+normal*p[0]*spread;
+ vec2 outDir=turn*side;
+ float spray=step(.88,s.y);
+ v=dir*(.24+.21*s.x)*min(speed,9.)+normal*(.88+1.64*s.y+spray*1.25)*burst;
+ v+=outDir*(2.25+1.24*r.y)*min(1.,burst);
+ v+=.96*(rnd(k-19.)-.5);
+ b=vec4(p[3]*(.5+.71*hash(k+5.)),0.,s);
+ }else if(b.x>0.){
+ vec2 q=coord(x);
+ vec4 g=texture(foam,q),w=texture(wave,q);
+ vec2 d=x-ball;
+ float R=p[0],r=length(d)/R;
+ vec2 normal=safe(d);
+ float a=b.y;
+ vec2 current=texture(ripples,q).zw;
+ float outside=length(v);
+ float young=1.-smoothstep(.18,1.04,a);
+ // Momentum from the persistent water field rolls the freshly entrained layer back.
+ v+=dt*(p[11]*.72*(g.zw-v)-.46*v-w.zw*1.5);
+ v+=dt*young*(current*2.15-.79*v);
+ // Momentum deposited at the contact line decays freely away from the ball.
+ v+=dt*(.13-.23*smoothstep(2.,4.,a))*v;
+ // A spread of terminal speeds keeps the leading sheet from piling up on one contour.
+ float limit=1.47+3.88*exp(-.84*a);
+ limit*=1.+.048*(b.z-.5)*smoothstep(1.6,3.9,a);
+ float over=length(v)/limit-1.;
+ v/=1.+.5*(over+sqrt(over*over+.00002));
+ float nose=max(0.,dot(normal,safe(vel)));
+ vec2 tangent=vel-normal*dot(vel,normal);
+ float touch=exp(-4.*pow(max(r-1.,0.),2.));
+ v+=dt*touch*(normal*(burst*4.+nose*length(vel)*2.5)-tangent*.58);
+ vec2 correction=(-.145*grad(q,1.)+p[10]*.13*grad(q,2.3))*exp(-.88*a);
+ float onset=mix(.04,.43,smoothstep(1.,4.25,outside))+.14*b.z;
+ float lift=smoothstep(onset,onset+.54,a);
+ vec2 drift=v+correction+g.xy*p[12]*(.66+.68*b.z)*lift;
+ // Residual surface shear unravels the old strands before they disappear.
+ float aged=smoothstep(.32,.95,a/max(.01,a+b.x));
+ vec2 eddy=texture(pattern,(x*1.32+vec2(.42*t,-.29*t))/24.).xy;
+ drift+=aged*(eddy*.57+(rnd(gl_FragCoord.xy+35.4)-.5)*.34);
+ x+=dt*drift;
+ // Non-penetration in the sphere frame: old strands are swept aside too.
+ vec2 contact=x-ball;
+ if(length(contact)<R*.985){
+   vec2 n=safe(contact);
+   x=ball+n*(R*(.99+.025*b.z));
+   v+=n*max(0.,dot(vel-v,n))*.85;
+ }
+ if(max(abs(x.x),abs(x.y))>15.85)b.x=0.;
+ }else{b=vec4(0);}
+ o=vec4(x,v);life=b;
+}`);
+// Short gravity waves on a finer grid. Momentum is advected with the wake.
+const ripple=program(`
+void main(){
+ vec2 x=world(uv),e=vec2(1./512.,0.);
+ vec4 a=texture(wave,uv);
+ vec2 v=a.zw;
+ vec2 back=uv-texture(ripples,uv).xy*(dt/32.);
+ vec4 b=texture(wave,back);
+ vec4 w=texture(state,uv);
+ vec2 d=(x-ball)/p[0];
+ float r=length(d),fore=dot(d,safe(vel));
+ float hull=exp(-5.*(r-.91)*(r-.91));
+ vec2 dir=safe(vel),side=perp(dir);
+ vec2 current=b.zw*.982;
+ // Slip boundary and counter-rotating shoulder vortices, advected after release.
+ vec2 radial=safe(d);
+ vec2 slip=2.*dot(vel,radial)*radial-vel;
+ float weight=smoothstep(.015,.45,burst)*exp(-2.6*pow(max(r-1.,0.),2.));
+ current=mix(current,slip*.61,weight*.21);
+ for(int i=0;i<2;i++){
+   float signSide=i==0?-1.:1.;
+   vec2 delta=d+.65*dir-signSide*side*1.24;
+   current+=signSide*perp(delta)*exp(-dot(delta,delta)*1.37)*burst*.51;
+ }
+ current+=dt*vel*.78*exp(-dot(d+dir,d+dir));
+ current+=dt*(texture(grid,uv).xy*.22-w.zw*1.3);
+ current/=max(1.,length(current)*.24);
+ vec2 lr=vec2(texture(wave,uv-e).x,texture(wave,uv+e).x);
+ vec2 tb=vec2(texture(wave,uv-e.yx).x,texture(wave,uv+e.yx).x);
+ float lap=dot(lr+tb,vec2(1))-4.*a.x;
+ float speed=.985*(a.y+.285*lap);
+ float agitation=texture(pattern,x*.18+t*.07).z-.5;
+ speed+=burst*hull*(.006*fore+.0035*agitation)-.00072*a.x;
+ speed+=.00026*clamp(length(current),0.,1.)*agitation;
+ float border=1.-smoothstep(.44,.5,max(abs(uv.x-.5),abs(uv.y-.5)));
+ o=vec4(a.x+speed,speed,current)*border;
+}`);
+// Dispersive wind waves. Heights and analytic derivatives share the same phase.
+const spectrum=program(`
+void main(){
+ vec2 x=world(uv);
+ vec2 e=vec2(1./512.,0);
+ vec4 a=texture(wave,uv);
+ vec2 slope=vec2(texture(wave,uv+e).x-texture(wave,uv-e).x,
+                 texture(wave,uv+e.yx).x-texture(wave,uv-e.yx).x)*8.;
+ vec4 w=texture(state,uv);
+ float h=a.x+.8*w.x;
+ vec2 grad=slope+.8*w.zw;
+ vec2 warp=texture(pattern,(x*.63+vec2(t*.14,0.))/24.).xy;
+ vec2 y=x-.19*a.zw+.125*warp+.125*vec2(sin(1.4*x.y+.72*t),cos(1.8*x.x+.67*t));
+ float wind=0.;vec2 windGrad=vec2(0);
+ for(int i=0;i<24;i++){
+ float j=float(i);
+ float k=1.16*exp2(.205*j);
+ float ang=2.02*sin(j*36.43+1.7)+.93;
+ vec2 dir=vec2(cos(ang),sin(ang));
+ float phase=dot(dir,y)*k-t*sqrt(9.81*k)*.66+j*11.4;
+ float amp=.018*exp(-.024*j);
+ wind+=amp*sin(phase)/k;
+ windGrad+=amp*cos(phase)*dir;}
+ float envelope=.77+.38*sin(.94*x.x+.63*x.y-t*.82)+.16*cos(1.6*x.y-.9*x.x+t);
+ // Bow ridge and trough just behind the pressure front.
+ vec2 bow=(x-ball)/p[0];
+ float r=length(bow),u=dot(safe(bow),safe(vel));
+ float crest=burst*smoothstep(-.65,.9,u)*exp(-pow(abs(r-1.09)*3.25,2.));
+ h+=crest*.135*p[0];
+ grad-=safe(bow)*(r-1.09)*2.85*crest;
+ float gain=p[13]*(.42+.31*envelope);
+ o=vec4(h*p[14]+wind*gain,grad*p[14]+windGrad*gain,length(a.zw));
+}`);
+const render=program(`
+vec2 rot(vec2 x){return mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*x;}
+float noise(vec2 x){vec2 f=fract(x);f=f*f*(3.-2.*f);return texture(pattern,(floor(x)+f+.5)/768.).z;}
+
+vec2 field(vec2 q){return texture(grid,q).xy;}
+void main(){
+ vec2 s=(uv-.5)*screen/min(screen.x,screen.y);
+ vec3 eye=vec3(rot(vec2(0.,-cos(tilt))),sin(tilt))*zoom;
+ vec3 dir=normalize(vec3(rot(s*vec2(1.,sin(tilt))),s.y*cos(tilt))-normalize(eye)*1.52);
+ vec2 x=eye.xy-dir.xy*eye.z/min(-.001,dir.z);
+ vec2 q=coord(x);float edge=max(abs(x.x),abs(x.y));
+ vec3 col=vec3(.039,.113,.148);
+ vec2 d=x-ball;float R=p[0];
+ float ballZ=R*.29+.42*texture(surface,coord(ball)).x;
+ if(edge<16.){
+ vec2 ray=dir.xy/min(-.25,dir.z);
+ vec2 plane=x;
+ // Intersect the displaced water, then sample the foam in surface coordinates.
+ for(int i=0;i<3;i++)x=plane+ray*clamp(texture(surface,coord(x)).x,-.48,.48);
+ q=coord(x);d=x-ball;
+ vec4 h=texture(surface,q);
+ vec2 drift=texture(ripples,q).zw;
+ vec2 cap=x-vec2(.18,-.12)*t-.12*drift;
+ float z=noise(cap*13.);
+ vec2 fine=texture(pattern,(cap*16.+.5)/768.).zw-.5;
+ vec2 slope=h.yz+fine*(.034*p[13]+.029*h.w);
+ float rim=length(d)/R;
+ slope-=safe(d)*(.19*exp(-abs(rim-.97)*16.));
+ vec3 n=normalize(vec3(-slope,1.));
+ vec3 refl=reflect(dir,n);
+ vec3 sun=normalize(vec3(-.24,.73,1.62));
+ float ndv=clamp(dot(n,-dir),0.,1.);
+ float fres=.021+.979*pow(1.-ndv,5.);
+ // Skylight, bright cloud bank and shaded horizon in world space.
+ vec2 skyUV=refl.xy/(.26+max(.0,refl.z));
+ float cloud=noise(skyUV*3.2+1.3)+.33*noise(skyUV*7.1);
+ float skyBand=smoothstep(.41,.92,cloud+.36*skyUV.y);
+ vec3 sky=mix(vec3(.014,.065,.125),vec3(.36,.64,.92),skyBand);
+ sky+=vec3(.51,.81,1.)*exp(-pow(abs(skyUV.y-.65+.14*skyUV.x)*9.,2.));
+ sky+=vec3(.82,.9,.93)*pow(1.-max(refl.z,0.),3.);
+ sky+=vec3(.47,.7,.88)*exp(-pow(abs(skyUV.y-.34-.18*skyUV.x)*24.,2.))*smoothstep(.48,.83,cloud);
+ sky+=vec3(.58,1.04,1.39)*smoothstep(.39,.63,skyUV.y+cloud*.21)*smoothstep(.47,.89,cloud);
+ float glint=clamp(dot(refl,sun),0.,1.);
+ vec3 sunlit=vec3(1.,.97,.86)*p[15]*(.006*pow(glint,41.)+.112*pow(glint,440.)+3.8*pow(glint,4600.));
+ // Beer-Lambert attenuation along the refracted path to the pool floor.
+ vec3 transmitted=refract(dir,n,.7502);
+ float depth=3.6+h.x;
+ float path=depth/max(.25,-transmitted.z);
+ vec2 bottom=x+transmitted.xy*path;
+ vec3 tr=exp(-vec3(1.7,.476,.42)*path);
+ float light=.6+.32*noise(bottom*.31)+.13*noise(bottom*1.2);
+ vec2 lens=texture(surface,coord(bottom-sun.xy*2.)).yz;
+ float focus=.5+.5*cos(dot(bottom,vec2(2.8,3.2))+lens.x*12.+t*.47);
+ vec3 bed=vec3(.015,.54,.42)*light*(.84+.28*focus);
+ vec3 deep=mix(vec3(.0002,.015,.037),vec3(.0004,.071,.081),smoothstep(-.55,.46,-s.y));
+ vec3 water=mix(deep,bed,tr);
+ water*=.48+.52*dot(n,sun)+.62*clamp(h.x,-.4,.4);
+ water+=vec3(.002,.028,.022)*smoothstep(.02,.21,h.x);
+ water+=vec3(.001,.032,.032)*smoothstep(.18,.92,h.w)*(.59+z*.76);
+ water*=1.-.65*smoothstep(14.65,16.,edge);
+ water*=1.-.83*exp(-dot(d+sun.xy*R,d+sun.xy*R)/(.94*R*R));
+ // Reflected ray against the orange sphere, including its broken reflection.
+ vec3 rel=vec3(d,h.x-ballZ);
+ float along=max(0.,-dot(rel,refl));
+ vec3 hit=rel+refl*along;
+ float mirror=(1.-smoothstep(.81,1.06,length(hit)/R))*smoothstep(.0,.17,along);
+ sky=mix(sky,vec3(11.8,2.4,.13),mirror);
+ vec3 radiance=mix(water,sky,fres*p[15])+sunlit;
+ col=pow(max(vec3(0),radiance/(1.+radiance*.53)),vec3(.49));
+ col*=vec3(.66,1.,1.)+vec3(.34,0,0)*smoothstep(.12,.48,radiance.r);
+ col+=vec3(.24,.34,.35)*exp(-abs(rim-.969)*96.);
+ vec2 f=texture(foam,q).rg;
+ float broad=texture(state,q).z;
+ // Thin aerated line at the leading meniscus, broken by capillary waves.
+ float front=max(0.,dot(safe(d),safe(vel)));
+ float meniscus=exp(-abs(rim-1.03-(z-.5)*.06)*24.);
+ col+=vec3(.55,.75,.78)*burst*meniscus*front*(.16+.84*z);
+ float crest=exp(-abs(rim-1.18-(z-.5)*.12)*14.);
+ col+=vec3(.26,.42,.45)*min(1.,burst)*crest*front*front*z;
+ vec2 sh=q+vec2(.00075,-.0012),tap=vec2(.0031,0.);
+ vec4 under=texture(state,sh)*.4+.15*(texture(state,sh+tap)+texture(state,sh-tap)+
+ texture(state,sh+tap.yx)+texture(state,sh-tap.yx));
+ float shadeLife=exp(-.45*under.w/max(.01,under.z));
+ col*=1.-(.018+.108*shadeLife)*(1.-exp(-under.z*.14));
+ float cloudFoam=texture(state,q+.0025*slope).z;
+ col=mix(col,vec3(.39,.76,.76),(.13+.31*shadeLife)*(1.-exp(-cloudFoam*.09)));
+ float fresh=exp(-texture(state,q).w/max(.01,broad)*1.35);
+ float alpha=1.-exp(-f.r*2.55-(.001+.035*fresh)*broad);
+ vec3 white=mix(vec3(.43,.71,.73),vec3(1.,1.,1.),clamp(.44+.48*z+.24*min(1.,f.r)+.26*dot(n.xy,sun.xy)-.18*smoothstep(.08,.4,length(slope)),.18,1.));
+ col=mix(col,white,alpha);
+ if(mode==1)col=mix(vec3(.018,.065,.096),vec3(.95,1.,1.),1.-exp(-f.r*2.3));
+ if(mode==2){
+ vec2 a=vec2(1./320.,0);
+ float div=field(q+a).x-field(q-a).x+field(q+a.yx).y-field(q-a.yx).y;
+ col=vec3(.024,.067,.105)+min(1.,abs(div)*.52)*(div>0.?vec3(.96,.26,.1):vec3(.09,.65,.97));}
+ if(mode==3)col=vec3(.025,.062,.095)+texture(flow,q).xyz*.86;
+ }
+ vec3 oc=eye-vec3(ball,ballZ);
+ float j=dot(oc,dir);vec3 nearPt=oc-j*dir;float det=R*R-dot(nearPt,nearPt);
+ if(det>0.){
+ vec3 n=(nearPt-dir*sqrt(det))/R;
+ float waterline=(texture(surface,coord(ball+n.xy*R)).x-ballZ)/R;
+ if(n.z>waterline){
+ vec3 light=normalize(vec3(-.52,-.23,.94));
+ float lum=max(0.,dot(light,n));
+ vec3 paint=mix(vec3(.80,.22,.075),vec3(1.,.76,.37),pow(lum,.73));
+ paint+=vec3(.27,.32,.29)*pow(1.+dot(n,dir),3.);
+ float l=max(0.,dot(n,normalize(light-dir)));
+ paint+=vec3(1,.94,.79)*(.25*pow(l,17.)+.74*pow(l,99.));
+ vec3 refl=reflect(dir,n);
+ paint=mix(paint,vec3(.99,.74,.57),.32*smoothstep(.1,.4,refl.z));
+ paint*=.83+.17*smoothstep(-.27,.13,n.z);
+ paint+=.19*exp(-pow(abs(n.z+.24)*31.,2.));
+ col=mix(col,paint,smoothstep(waterline,waterline+.04,n.z));}}
+ col*=1.-.21*dot(uv-.5,uv-.5);
+ o=vec4(col+(hash(gl_FragCoord.xy)-.5)/255.,1.);
+}`);
+function pair(n,kind){
+ let a=target(n,kind),b=target(n);gl.bindFramebuffer(gl.FRAMEBUFFER,a.fb);
+ gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT1,gl.TEXTURE_2D,b.tex,0);
+ gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);a.other=b;return a
+}
+let particles=[pair(512,gl.RGBA32F),pair(512,gl.RGBA32F)],bands=[pair(320),pair(320)],heights=[target(320),target(320)];
+const driftField=[target(320),target(320)];
+const tide=[target(512),target(512)],surfaceTex=target(512);
+const grid=target(320),pattern=target(768,gl.RGBA16F,true),foam=target(1536,gl.RGBA8);
+// Estimate free slots from emission history without a GPU readback.
+// Only emission pressure uses this estimate. Particle survival is individual.
+let spawnRate=0;
+const cohorts=[];
+function emissionRate(){
+ let alive=0;
+ while(cohorts.length&&frame>=cohorts[0].end)cohorts.shift();
+ for(const c of cohorts)alive+=c.n*Math.max(0,Math.min(1,(c.end-frame)/c.span));
+ let w=Math.max(0,Math.min(1,(burst-.05)/.29));
+ let n=Math.min(704,730*burst*params[2]*w*w*(3-2*w));
+ let free=Math.max(0,262144-alive);
+ spawnRate=Math.min(.12,n/Math.max(1,free));
+ if(n>0)cohorts.push({n:spawnRate*free,end:frame+params[3]*72.6,span:params[3]*42.6});
+}
+let bend=0,heading=[0,0];
+let frame=0,t=0,dt=1/60,ball=[0,0],vel=[0,0],burst=0,angle=.19,tilt=.96,zoom=37,mode=0,auto=true,paused=false,phase=0,dest=null;
+function draw(shader,out,textures=[],m=mode){
+ gl.bindFramebuffer(gl.FRAMEBUFFER,out?.fb||null);
+ gl.viewport(0,0,out?.n||canvas.width,out?.n||canvas.height);
+ gl.useProgram(shader.pr);let u=shader.u;
+ textures.forEach((a,i)=>{if(a){gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,a.tex);gl.uniform1i(u[['state','flow','grid','pattern','foam','wave','surface','ripples'][i]],i)}});
+ gl.uniform1f(u.spawnRate,spawnRate);gl.uniform1f(u.bend,bend);gl.uniform1fv(u.p,params);gl.uniform1f(u.t,t);gl.uniform1f(u.dt,dt);gl.uniform1f(u.angle,angle);gl.uniform1f(u.tilt,tilt);gl.uniform1f(u.zoom,zoom);gl.uniform1f(u.burst,burst);gl.uniform2fv(u.ball,ball);gl.uniform2fv(u.vel,vel);gl.uniform2f(u.screen,canvas.width,canvas.height);gl.uniform1i(u.mode,m);gl.uniform1i(u.frame,frame);
+ if(shader===sprayPass){
+ gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+ gl.drawArrays(gl.POINTS,0,262144);gl.disable(gl.BLEND)
+ }else if(shader===scatter){gl.clear(gl.COLOR_BUFFER_BIT);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.drawArrays(gl.POINTS,0,262144);gl.disable(gl.BLEND)}else gl.drawArrays(gl.TRIANGLES,0,3)
+}
+draw(cells,pattern);
+// Short first sweep, release, sustained orbit, then decelerate into the centre.
+function orbit(k){
+ const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)};
+ let a,r;
+ if(k<1.8){
+   let f=smooth(k/1.8);
+   a=-.52+1.66*f;r=3.28*smooth(k/1.12);
+ }else{
+   let b=k-1.8,run=Math.min(1,b/.36);
+   let u=b<.36?.18*run*run:b-.18;
+   a=1.14+1.48*u+.73*Math.max(0,u-5.6);
+   r=(3.28+.36*Math.sin(1.49*u))*(1.-smooth((u-5.95)/2.28));
+ }
+ return [r*Math.cos(a),r*Math.sin(a)]
+}
+function step(){
+ if(auto){phase+=dt*params[1];dest=orbit(phase%12.65)}
+ let delta=ball.map((v,i)=>dest?dest[i]-v:0),scale=Math.min(auto?60:25,13/(Math.hypot(...delta)+1e-6));
+ vel=delta.map(v=>v*scale);ball=ball.map((v,i)=>v+dt*vel[i]);burst=Math.min(1.5,Math.hypot(...vel)/5.8);
+ // Smoothed signed curvature from actual travel, shared by all input modes.
+ if(!auto&&Math.hypot(...delta)<.001){vel=[0,0];burst=0}
+ let speed=Math.hypot(...vel),prev=Math.hypot(...heading);
+ if(speed>.25){
+  let cross=(heading[0]*vel[1]-heading[1]*vel[0])/(speed*prev+.001);
+  bend+=.14*(Math.max(-1,Math.min(1,-cross*5.1))-bend);
+  heading=heading.map((x,i)=>x+.128*(vel[i]-x));
+ }else{bend*=.82;heading=heading.map(x=>x*.84)}
+ let a=particles[0],b=bands[0];
+ draw(scatter,grid,[a,a.other],8);draw(waves,heights[1],[,,,,,heights[0]]);heights.reverse();
+ draw(transport,driftField[1],[,driftField[0],grid]);driftField.reverse();
+ draw(evolve,bands[1],[,b,grid,pattern,,heights[0],,driftField[0]]);bands.reverse();
+ draw(ripple,tide[1],[heights[0],,bands[0].other,pattern,,tide[0]]);tide.reverse();
+ emissionRate();
+ draw(move,particles[1],[a,a.other,grid,pattern,bands[0].other,heights[0],,tide[0]]);particles.reverse();frame++;t+=dt;
+}
+function show(){
+ let a=particles[0];draw(scatter,foam,[a,a.other],9);
+ draw(spectrum,surfaceTex,[heights[0],,,pattern,,tide[0]]);
+ draw(render,null,[grid,bands[0],bands[0].other,pattern,foam,heights[0],surfaceTex,tide[0]]);
+ if(mode===0)draw(sprayPass,null,[a,a.other,,,,,surfaceTex]);
+}
+function resize(){let d=Math.min(devicePixelRatio,1900/Math.max(innerWidth,innerHeight));canvas.width=Math.round(innerWidth*d);canvas.height=Math.round(innerHeight*d)}
+resize();window.onresize=resize;
+function playback(){
+ $('#play').innerHTML='<svg viewBox="0 0 24 24" fill="currentColor" style="fill:currentColor;stroke:none"><path d="'+(paused?'M6 3L21 12 6 21Z':'M5 4h5v16H5zM14 4h5v16h-5z')+'"/></svg>';
+ $('#auto').textContent=auto?'自动':'手动';$('#auto').style.color=auto?'#a4f6df':'white'
+}
+function restart(){
+ for(let a of [...particles,...bands,...heights,...tide,...driftField,grid,foam]){gl.bindFramebuffer(gl.FRAMEBUFFER,a.fb);gl.clear(gl.COLOR_BUFFER_BIT)}
+ cohorts.length=0;spawnRate=0;frame=t=phase=bend=0;heading=[0,0];burst=0;vel=[0,0];ball=orbit(0);auto=true;paused=false;playback()
+}
+$('#play').onclick=()=>{paused=!paused;playback()};
+$('#auto').onclick=()=>{auto=!auto;heading=[0,0];bend=0;dest=null;playback()};
+$('#reset').onclick=restart;
+$('#settings').onclick=()=>{$('aside').hidden=!$('aside').hidden;$('#settings').classList.toggle('on',!$('aside').hidden)};
+$('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
+document.querySelectorAll('.tabs button').forEach((el,i)=>el.onclick=()=>{
+ $('.tabs .on').classList.remove('on');mode=i;el.classList.add('on');
+ $('#legend').innerHTML=['','白色 · 表面粒子','<b style="color:#ff9966">●</b> 上涌扩张　<b style="color:#6ed9ff">●</b> 汇聚下沉','<b style="color:#ff837d">●</b> 小尺度　<b style="color:#77ffa7">●</b> 中尺度　<b style="color:#81bbff">●</b> 大尺度'][i]
+});
+window.onkeydown=e=>{
+ if(e.repeat)return;
+ if(e.code==='Space'){e.preventDefault();$('#play').click()}
+ if(e.code==='KeyR')restart();
+ if(e.code==='KeyH')document.body.classList.toggle('clean');
+ if(e.code==='Escape')document.body.classList.remove('clean');
+};
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+function point(e,height=0){
+ let m=Math.min(innerWidth,innerHeight),x=(e.clientX-innerWidth/2)/m,y=(innerHeight/2-e.clientY)/m;
+ let a=(zoom*Math.sin(tilt)-height)/(1.52*Math.sin(tilt)-y*Math.cos(tilt));
+ let u=x*a,v=(y*Math.sin(tilt)+1.52*Math.cos(tilt))*a-zoom*Math.cos(tilt);
+ return [u*Math.cos(angle)-v*Math.sin(angle),v*Math.cos(angle)+u*Math.sin(angle)]
+}
+let drag=null;
+canvas.onpointerdown=e=>{
+ let q=point(e,params[0]*.22);
+ const hit=e.button===0&&(Math.hypot(q[0]-ball[0],q[1]-ball[1])<params[0]*1.48||e.shiftKey);
+ if(hit){auto=false;heading=[0,0];bend=0;paused=false;dest=q.map(x=>clamp(x,-14,14));playback()}
+ drag={x:e.clientX,y:e.clientY,hit};canvas.setPointerCapture(e.pointerId);
+};
+canvas.onpointermove=e=>{
+ if(!drag)return;
+ if(drag.hit)dest=point(e,params[0]*.22).map(x=>clamp(x,-14,14));
+ else{angle+=(e.clientX-drag.x)*.006;tilt=clamp(tilt+(e.clientY-drag.y)*.005,.49,Math.PI/2)}
+ drag.x=e.clientX;drag.y=e.clientY
+};
+canvas.onlostpointercapture=()=>drag=null;canvas.oncontextmenu=e=>e.preventDefault();
+canvas.onwheel=e=>{e.preventDefault();zoom=clamp(zoom*Math.exp(e.deltaY*.001),11,76)};
+canvas.ondblclick=()=>{zoom=37;tilt=.96;angle=.19};
+restart();
+let last=performance.now(),lag=0;
+function update(now){
+ let delta=Math.min((now-last)*.001,.068);last=now;
+ if(!paused){lag+=delta*Number($('#speed').value);while(lag>=dt){step();lag-=dt}}
+ show();requestAnimationFrame(update)
+}
+requestAnimationFrame(update)
+</script></html>

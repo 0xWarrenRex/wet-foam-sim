@@ -1,0 +1,15 @@
+.DS_Store
+Thumbs.db
+.env
+.env.*
+.cargo/config.toml
+/target/
+/dist/
+/build/
+/work/
+node_modules/
+.idea/
+.vscode/
+*.swp
+*.log
+.cache/
